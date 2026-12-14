@@ -1,0 +1,1358 @@
+
+# ============================================================
+# HEART DISEASE PREDICTION - INTERACTIVE HTML DASHBOARD
+# Run this cell AFTER completing all previous notebook cells
+# ============================================================
+
+import json
+import numpy as np
+import pandas as pd
+from scipy.stats import mannwhitneyu, chi2_contingency
+from sklearn.metrics import (
+    confusion_matrix, accuracy_score, precision_score,
+    recall_score, f1_score, roc_auc_score
+)
+from IPython.display import HTML, display
+
+# ------------------------------------------------------------
+# 1. PREPARE DATA FROM YOUR EXISTING NOTEBOOK
+# ------------------------------------------------------------
+
+total = len(df)
+disease_count = int(df["num"].sum())
+healthy_count = total - disease_count
+disease_rate = disease_count / total * 100
+missing_values = int(df.isnull().sum().sum())
+
+mean_age = df["age"].mean()
+median_age = df["age"].median()
+
+# Descriptive statistics
+summary = df[["age", "trestbps", "chol", "thalach", "oldpeak"]].describe().T
+summary = summary[["mean", "50%", "std", "min", "max"]].round(2)
+summary.columns = ["Mean", "Median", "Std Dev", "Minimum", "Maximum"]
+
+summary_html = summary.to_html(
+    classes="data-table", border=0
+)
+
+# ------------------------------------------------------------
+# 2. DIAGNOSTIC ANALYTICS
+# ------------------------------------------------------------
+
+numeric_features = ["age", "trestbps", "chol", "thalach", "oldpeak"]
+
+diagnostic_rows = []
+
+for col in numeric_features:
+    group0 = df.loc[df["num"] == 0, col].dropna()
+    group1 = df.loc[df["num"] == 1, col].dropna()
+
+    stat, p = mannwhitneyu(group0, group1)
+
+    diagnostic_rows.append([
+        col,
+        round(group0.mean(), 2),
+        round(group1.mean(), 2),
+        round(p, 5),
+        "Significant" if p < 0.05 else "Not Significant"
+    ])
+
+diagnostic_df = pd.DataFrame(
+    diagnostic_rows,
+    columns=[
+        "Feature", "No Disease Mean", "Disease Mean",
+        "P-value", "Result"
+    ]
+)
+
+diagnostic_html = diagnostic_df.to_html(
+    index=False, classes="data-table", border=0
+)
+
+# ------------------------------------------------------------
+# 3. PREDICTIVE ANALYTICS
+# ------------------------------------------------------------
+
+y_pred_dashboard = best_model.predict(X_test)
+y_prob_dashboard = best_model.predict_proba(X_test)[:, 1]
+
+accuracy = accuracy_score(y_test, y_pred_dashboard) * 100
+precision = precision_score(
+    y_test, y_pred_dashboard, zero_division=0
+) * 100
+recall = recall_score(
+    y_test, y_pred_dashboard, zero_division=0
+) * 100
+f1 = f1_score(
+    y_test, y_pred_dashboard, zero_division=0
+) * 100
+auc = roc_auc_score(y_test, y_prob_dashboard)
+
+cm = confusion_matrix(y_test, y_pred_dashboard, labels=[0, 1])
+tn, fp, fn, tp = cm.ravel()
+
+comparison_html = results_df.round(4).to_html(
+    classes="data-table", border=0
+)
+
+importance_html = importance_df.head(10).round(4).to_html(
+    index=False, classes="data-table", border=0
+)
+
+# ------------------------------------------------------------
+# 4. PREPARE CHART DATA
+# ------------------------------------------------------------
+
+disease_distribution = [healthy_count, disease_count]
+
+age_healthy = df.loc[df["num"] == 0, "age"].tolist()
+age_disease = df.loc[df["num"] == 1, "age"].tolist()
+
+probabilities_json = json.dumps(
+    np.asarray(y_prob_dashboard).tolist()
+)
+
+actual_json = json.dumps(
+    np.asarray(y_test).astype(int).tolist()
+)
+
+# Feature importance
+feature_names = importance_df["Feature"].head(10).tolist()
+feature_values = importance_df["Importance"].head(10).tolist()
+
+# ------------------------------------------------------------
+# 5. CREATE HTML DASHBOARD
+# ------------------------------------------------------------
+
+html_code = r"""
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Heart Disease Prediction Analytics Dashboard</title>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+
+:root {
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --navy: #0f172a;
+    --blue: #1d4ed8;
+    --blue-soft: #eff6ff;
+    --teal: #059669;
+    --rose: #e11d48;
+    --text: #1e293b;
+    --muted: #64748b;
+    --border: #e2e8f0;
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    font-family: Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.55;
+}
+
+/* HEADER */
+
+header {
+    background: var(--navy);
+    color: white;
+    padding: 25px 35px;
+}
+
+.header-wrap {
+    max-width: 1250px;
+    margin: auto;
+}
+
+header h1 {
+    font-size: 25px;
+    margin-bottom: 8px;
+}
+
+.subtitle {
+    color: #cbd5e1;
+    font-size: 14px;
+}
+
+/* TABS */
+
+.tabs {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 22px;
+    border-top: 1px solid #475569;
+    padding-top: 15px;
+}
+
+.tab-btn {
+    background: #334155;
+    border: 1px solid #475569;
+    color: white;
+    padding: 10px 16px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.tab-btn.active {
+    background: white;
+    color: var(--navy);
+}
+
+/* MAIN */
+
+.main {
+    max-width: 1250px;
+    margin: 25px auto;
+    padding: 0 22px;
+}
+
+.pane {
+    display: none;
+}
+
+.pane.active {
+    display: block;
+}
+
+.section-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+}
+
+.section-head h2 {
+    color: var(--navy);
+    font-size: 21px;
+}
+
+.pill {
+    background: var(--blue-soft);
+    color: var(--blue);
+    padding: 5px 12px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: bold;
+}
+
+/* KPI CARDS */
+
+.kpis {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 15px;
+    margin-bottom: 22px;
+}
+
+.kpi {
+    background: white;
+    border: 1px solid var(--border);
+    border-top: 4px solid var(--blue);
+    border-radius: 12px;
+    padding: 17px;
+}
+
+.kpi.danger {
+    border-top-color: var(--rose);
+}
+
+.kpi.good {
+    border-top-color: var(--teal);
+}
+
+.kpi-label {
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: bold;
+    text-transform: uppercase;
+}
+
+.kpi-val {
+    font-size: 26px;
+    font-weight: 800;
+    color: var(--navy);
+    margin: 5px 0;
+}
+
+.kpi-sub {
+    color: var(--muted);
+    font-size: 12px;
+}
+
+/* CARDS */
+
+.grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    margin-bottom: 20px;
+}
+
+.card {
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 15px;
+    min-width: 0;
+}
+
+.card h3 {
+    color: var(--navy);
+    font-size: 16px;
+    margin-bottom: 14px;
+    padding-bottom: 9px;
+    border-bottom: 1px solid var(--border);
+}
+
+.points {
+    padding-left: 20px;
+    color: var(--muted);
+    font-size: 14px;
+}
+
+.points li {
+    margin-bottom: 12px;
+}
+
+.chart-box {
+    height: 300px;
+    margin-top: 15px;
+    position: relative;
+}
+
+/* TABLES */
+
+.table-wrap {
+    width: 100%;
+    overflow-x: auto;
+}
+
+.data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    margin-top: 10px;
+}
+
+.data-table th {
+    background: #f1f5f9;
+    color: var(--navy);
+    padding: 11px;
+    text-align: left;
+}
+
+.data-table td {
+    padding: 10px;
+    border-bottom: 1px solid var(--border);
+}
+
+.data-table tr:hover td {
+    background: #f8fafc;
+}
+
+/* SLIDER */
+
+.slider-box {
+    background: var(--blue-soft);
+    border: 1px solid #bfdbfe;
+    border-radius: 12px;
+    padding: 18px;
+    margin-bottom: 20px;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    flex-wrap: wrap;
+}
+
+.slider-box input {
+    flex: 1;
+    min-width: 180px;
+    accent-color: var(--blue);
+}
+
+.cutoff-tag {
+    background: var(--navy);
+    color: white;
+    padding: 8px 15px;
+    border-radius: 8px;
+    font-weight: bold;
+}
+
+/* FOOTER */
+
+.footer {
+    background: var(--navy);
+    color: #cbd5e1;
+    padding: 18px;
+    text-align: center;
+    font-size: 12px;
+    margin-top: 35px;
+}
+
+@media(max-width: 850px) {
+    .kpis, .grid-2 {
+        grid-template-columns: 1fr;
+    }
+
+    header {
+        padding: 20px;
+    }
+}
+
+</style>
+</head>
+
+<body>
+
+<header>
+
+<div class="header-wrap">
+
+<h1>❤️ Heart Disease Prediction — 4-Stage Analytics Dashboard</h1>
+
+<p class="subtitle">
+<strong>Dataset:</strong> UCI Heart Disease Dataset
+&bull;
+<strong>Goal:</strong> Understand heart disease patterns,
+identify associated factors, predict disease risk and
+support patient review decisions.
+</p>
+
+<div class="tabs">
+
+<button class="tab-btn active" onclick="showTab('desc',this)">
+1. Descriptive Analytics
+</button>
+
+<button class="tab-btn" onclick="showTab('diag',this)">
+2. Diagnostic Analytics
+</button>
+
+<button class="tab-btn" onclick="showTab('pred',this)">
+3. Predictive Analytics
+</button>
+
+<button class="tab-btn" onclick="showTab('pres',this)">
+4. Prescriptive Analytics
+</button>
+
+</div>
+</div>
+</header>
+
+<div class="main">
+
+<!-- ================================================= -->
+<!-- 1. DESCRIPTIVE ANALYTICS -->
+<!-- ================================================= -->
+
+<div id="tab-desc" class="pane active">
+
+<div class="section-head">
+<h2>1. Descriptive Analytics: What Happened?</h2>
+<span class="pill">DATA SUMMARY & DISTRIBUTION</span>
+</div>
+
+<div class="kpis">
+
+<div class="kpi">
+<div class="kpi-label">Total Patients</div>
+<div class="kpi-val">__TOTAL__</div>
+<div class="kpi-sub">Records in dataset</div>
+</div>
+
+<div class="kpi danger">
+<div class="kpi-label">Heart Disease Rate</div>
+<div class="kpi-val">__RATE__%</div>
+<div class="kpi-sub">__DISEASE__ patients with disease</div>
+</div>
+
+<div class="kpi good">
+<div class="kpi-label">No Heart Disease</div>
+<div class="kpi-val">__HEALTHY__</div>
+<div class="kpi-sub">Patients without disease</div>
+</div>
+
+<div class="kpi">
+<div class="kpi-label">Missing Values</div>
+<div class="kpi-val">__MISSING__</div>
+<div class="kpi-sub">Across dataset</div>
+</div>
+
+</div>
+
+<div class="grid-2">
+
+<div class="card">
+
+<h3>Summary Statistics</h3>
+
+<div class="table-wrap">
+__SUMMARY__
+</div>
+
+</div>
+
+<div class="card">
+
+<h3>Heart Disease Distribution</h3>
+
+<div class="chart-box">
+<canvas id="chartDesc"></canvas>
+</div>
+
+<ul class="points">
+<li><strong>Healthy patients:</strong> __HEALTHY__</li>
+<li><strong>Heart disease patients:</strong> __DISEASE__</li>
+<li><strong>Mean age:</strong> __MEANAGE__ years</li>
+<li><strong>Median age:</strong> __MEDIANAGE__ years</li>
+</ul>
+
+</div>
+</div>
+
+<div class="card">
+
+<h3>Age Distribution by Heart Disease Status</h3>
+
+<div class="chart-box">
+<canvas id="chartAge"></canvas>
+</div>
+
+</div>
+
+</div>
+
+<!-- ================================================= -->
+<!-- 2. DIAGNOSTIC ANALYTICS -->
+<!-- ================================================= -->
+
+<div id="tab-diag" class="pane">
+
+<div class="section-head">
+<h2>2. Diagnostic Analytics: Why Does It Happen?</h2>
+<span class="pill">STATISTICAL ANALYSIS</span>
+</div>
+
+<div class="grid-2">
+
+<div class="card">
+
+<h3>Mann-Whitney U Test Results</h3>
+
+<p style="font-size:13px;color:#64748b">
+Comparison of numerical variables between patients
+with and without heart disease.
+</p>
+
+<div class="table-wrap">
+__DIAGNOSTIC__
+</div>
+
+</div>
+
+<div class="card">
+
+<h3>Diagnostic Insights</h3>
+
+<ul class="points">
+
+<li>
+<strong>Age:</strong> Helps understand differences
+in age between the two patient groups.
+</li>
+
+<li>
+<strong>Cholesterol:</strong> Examines differences
+in cholesterol measurements.
+</li>
+
+<li>
+<strong>Maximum Heart Rate:</strong> Compares
+heart-rate patterns between groups.
+</li>
+
+<li>
+<strong>Oldpeak:</strong> Examines differences
+in ST depression measurements.
+</li>
+
+<li>
+<strong>Statistical significance:</strong>
+A p-value below 0.05 indicates evidence of
+a difference between the groups.
+</li>
+
+</ul>
+
+</div>
+
+</div>
+
+<div class="card">
+
+<h3>Chest Pain Type vs Heart Disease</h3>
+
+<div class="chart-box">
+<canvas id="chartCP"></canvas>
+</div>
+
+</div>
+
+<div class="card">
+
+<h3>Exercise-Induced Angina vs Heart Disease</h3>
+
+<div class="chart-box">
+<canvas id="chartExang"></canvas>
+</div>
+
+</div>
+
+<div class="card">
+
+<h3>Maximum Heart Rate vs Heart Disease</h3>
+
+<div class="chart-box">
+<canvas id="chartHeart"></canvas>
+</div>
+
+</div>
+
+</div>
+
+<!-- ================================================= -->
+<!-- 3. PREDICTIVE ANALYTICS -->
+<!-- ================================================= -->
+
+<div id="tab-pred" class="pane">
+
+<div class="section-head">
+
+<h2>3. Predictive Analytics: Who May Have Heart Disease?</h2>
+
+<span class="pill">MODEL PERFORMANCE</span>
+
+</div>
+
+<div class="kpis">
+
+<div class="kpi">
+<div class="kpi-label">Accuracy</div>
+<div class="kpi-val">__ACCURACY__%</div>
+<div class="kpi-sub">Correct predictions</div>
+</div>
+
+<div class="kpi good">
+<div class="kpi-label">Precision</div>
+<div class="kpi-val">__PRECISION__%</div>
+<div class="kpi-sub">Positive prediction reliability</div>
+</div>
+
+<div class="kpi danger">
+<div class="kpi-label">Recall</div>
+<div class="kpi-val">__RECALL__%</div>
+<div class="kpi-sub">Actual disease cases detected</div>
+</div>
+
+<div class="kpi">
+<div class="kpi-label">ROC-AUC</div>
+<div class="kpi-val">__AUC__</div>
+<div class="kpi-sub">Model discrimination</div>
+</div>
+
+</div>
+
+<div class="card">
+
+<h3>Model Performance Comparison</h3>
+
+<div class="table-wrap">
+__COMPARISON__
+</div>
+
+<p style="margin-top:12px;color:#059669;font-weight:bold">
+Best Model: __BESTMODEL__
+</p>
+
+</div>
+
+<div class="grid-2">
+
+<div class="card">
+
+<h3>Confusion Matrix</h3>
+
+<div class="chart-box">
+<canvas id="chartCM"></canvas>
+</div>
+
+<ul class="points">
+<li>True Positive: __TP__</li>
+<li>True Negative: __TN__</li>
+<li>False Positive: __FP__</li>
+<li>False Negative: __FN__</li>
+</ul>
+
+</div>
+
+<div class="card">
+
+<h3>Predictive Performance</h3>
+
+<div class="chart-box">
+<canvas id="chartMetrics"></canvas>
+</div>
+
+</div>
+
+</div>
+
+<div class="card">
+
+<h3>Top 10 Important Features</h3>
+
+<div class="table-wrap">
+__IMPORTANCE__
+</div>
+
+<div class="chart-box">
+<canvas id="chartImportance"></canvas>
+</div>
+
+</div>
+
+</div>
+
+<!-- ================================================= -->
+<!-- 4. PRESCRIPTIVE ANALYTICS -->
+<!-- ================================================= -->
+
+<div id="tab-pres" class="pane">
+
+<div class="section-head">
+
+<h2>4. Prescriptive Analytics: What Action Should Be Taken?</h2>
+
+<span class="pill">THRESHOLD & PATIENT REVIEW</span>
+
+</div>
+
+<div class="slider-box">
+
+<div>
+<strong>Adjust Probability Cutoff:</strong>
+
+<p style="font-size:12px;color:#64748b">
+Change the threshold to adjust the number of patients
+flagged for professional review.
+</p>
+</div>
+
+<input type="range" id="cutoffSlider"
+min="0.10" max="0.90" step="0.05" value="0.50"
+oninput="updatePres()">
+
+<span class="cutoff-tag" id="cutoffVal">
+Cutoff: 0.50
+</span>
+
+</div>
+
+<div class="kpis">
+
+<div class="kpi danger">
+<div class="kpi-label">Patients Flagged</div>
+<div class="kpi-val" id="flagged">0</div>
+<div class="kpi-sub">Model-based review flags</div>
+</div>
+
+<div class="kpi good">
+<div class="kpi-label">True Positives</div>
+<div class="kpi-val" id="tpVal">0</div>
+<div class="kpi-sub">Disease cases detected</div>
+</div>
+
+<div class="kpi">
+<div class="kpi-label">False Positives</div>
+<div class="kpi-val" id="fpVal">0</div>
+<div class="kpi-sub">Healthy cases flagged</div>
+</div>
+
+<div class="kpi danger">
+<div class="kpi-label">False Negatives</div>
+<div class="kpi-val" id="fnVal">0</div>
+<div class="kpi-sub">Disease cases missed</div>
+</div>
+
+</div>
+
+<div class="grid-2">
+
+<div class="card">
+
+<h3>Threshold Performance</h3>
+
+<div class="table-wrap">
+<table class="data-table">
+<thead>
+<tr>
+<th>Metric</th>
+<th>Value</th>
+</tr>
+</thead>
+
+<tbody>
+<tr><td>Accuracy</td><td id="presAcc">0%</td></tr>
+<tr><td>Precision</td><td id="presPrec">0%</td></tr>
+<tr><td>Recall</td><td id="presRecall">0%</td></tr>
+<tr><td>True Negatives</td><td id="presTN">0</td></tr>
+</tbody>
+</table>
+</div>
+
+</div>
+
+<div class="card">
+
+<h3>Business / Healthcare Interpretation</h3>
+
+<ul class="points">
+
+<li>
+Lowering the threshold generally increases the
+number of patients flagged.
+</li>
+
+<li>
+Higher recall can help identify more actual
+disease cases.
+</li>
+
+<li>
+A lower threshold can also increase false positives.
+</li>
+
+<li>
+The cutoff should be evaluated carefully using
+the consequences of missed cases and unnecessary
+follow-up.
+</li>
+
+</ul>
+
+</div>
+
+</div>
+
+<div class="card">
+
+<h3>Model-Based Patient Review Recommendations</h3>
+
+<p style="font-size:13px;color:#64748b;margin-bottom:12px">
+The table displays the first 15 test records with the
+highest predicted probabilities. No personal identifiers
+are displayed.
+</p>
+
+<div class="table-wrap">
+<table class="data-table">
+<thead>
+<tr>
+<th>Patient</th>
+<th>Predicted Probability</th>
+<th>Predicted Status</th>
+<th>Recommendation</th>
+</tr>
+</thead>
+<tbody id="patientBody"></tbody>
+</table>
+</div>
+
+</div>
+
+</div>
+
+</div>
+
+<div class="footer">
+Heart Disease Prediction Analytics Dashboard |
+Educational Machine Learning Project |
+UCI Heart Disease Dataset
+<br>
+Model predictions are not medical diagnoses.
+</div>
+
+<script>
+
+// ---------------------------------------------------------
+// TAB NAVIGATION
+// ---------------------------------------------------------
+
+function showTab(id, button) {
+
+    document.querySelectorAll(".pane").forEach(
+        pane => pane.classList.remove("active")
+    );
+
+    document.querySelectorAll(".tab-btn").forEach(
+        btn => btn.classList.remove("active")
+    );
+
+    document.getElementById("tab-" + id).classList.add("active");
+
+    button.classList.add("active");
+}
+
+// ---------------------------------------------------------
+// CHART DATA
+// ---------------------------------------------------------
+
+const diseaseData = __DISTRIBUTION__;
+
+const ageHealthy = __AGEHEALTHY__;
+const ageDisease = __AGEDISEASE__;
+
+const probabilities = __PROBABILITIES__;
+const actual = __ACTUAL__;
+
+const featureNames = __FEATURENAMES__;
+const featureValues = __FEATUREVALUES__;
+
+// ---------------------------------------------------------
+// CHART DEFAULTS
+// ---------------------------------------------------------
+
+Chart.defaults.font.family = "Arial";
+Chart.defaults.color = "#64748b";
+
+// Descriptive chart
+
+new Chart(document.getElementById("chartDesc"), {
+
+    type: "doughnut",
+
+    data: {
+        labels: ["No Disease", "Heart Disease"],
+
+        datasets: [{
+            data: diseaseData,
+            backgroundColor: ["#059669", "#e11d48"],
+            borderWidth: 2
+        }]
+    },
+
+    options: {
+        responsive: true,
+        maintainAspectRatio: false
+    }
+});
+
+// Age chart
+
+new Chart(document.getElementById("chartAge"), {
+
+    type: "bar",
+
+    data: {
+        labels: ["No Disease", "Heart Disease"],
+
+        datasets: [{
+            label: "Average Age",
+
+            data: [
+                ageHealthy.length
+                    ? ageHealthy.reduce((a,b)=>a+b,0)/ageHealthy.length : 0,
+
+                ageDisease.length
+                    ? ageDisease.reduce((a,b)=>a+b,0)/ageDisease.length : 0
+            ],
+
+            backgroundColor: ["#059669", "#e11d48"]
+        }]
+    },
+
+    options: {
+        responsive: true,
+        maintainAspectRatio: false
+    }
+});
+
+// Diagnostic chart: chest pain
+
+new Chart(document.getElementById("chartCP"), {
+
+    type: "bar",
+
+    data: {
+        labels: __CP_LABELS__,
+
+        datasets: [
+            {
+                label: "No Disease",
+                data: __CP_HEALTHY__,
+                backgroundColor: "#059669"
+            },
+            {
+                label: "Heart Disease",
+                data: __CP_DISEASE__,
+                backgroundColor: "#e11d48"
+            }
+        ]
+    },
+
+    options: {
+        responsive: true,
+        maintainAspectRatio: false
+    }
+});
+
+// Diagnostic chart: exercise-induced angina
+
+new Chart(document.getElementById("chartExang"), {
+
+    type: "bar",
+
+    data: {
+        labels: __EXANG_LABELS__,
+
+        datasets: [
+            {
+                label: "No Disease",
+                data: __EXANG_HEALTHY__,
+                backgroundColor: "#059669"
+            },
+            {
+                label: "Heart Disease",
+                data: __EXANG_DISEASE__,
+                backgroundColor: "#e11d48"
+            }
+        ]
+    },
+
+    options: {
+        responsive: true,
+        maintainAspectRatio: false
+    }
+});
+
+// Diagnostic chart: maximum heart rate
+
+new Chart(document.getElementById("chartHeart"), {
+
+    type: "bar",
+
+    data: {
+        labels: ["No Disease", "Heart Disease"],
+
+        datasets: [{
+            label: "Average Maximum Heart Rate",
+
+            data: __HEART_MEANS__,
+
+            backgroundColor: ["#059669", "#e11d48"]
+        }]
+    },
+
+    options: {
+        responsive: true,
+        maintainAspectRatio: false
+    }
+});
+
+// Confusion matrix
+
+new Chart(document.getElementById("chartCM"), {
+
+    type: "bar",
+
+    data: {
+        labels: ["True Negative", "False Positive",
+                 "False Negative", "True Positive"],
+
+        datasets: [{
+            label: "Number of Patients",
+
+            data: [__TN__, __FP__, __FN__, __TP__],
+
+            backgroundColor: [
+                "#059669", "#f59e0b",
+                "#e11d48", "#1d4ed8"
+            ]
+        }]
+    },
+
+    options: {
+        responsive: true,
+        maintainAspectRatio: false
+    }
+});
+
+// Predictive metrics
+
+new Chart(document.getElementById("chartMetrics"), {
+
+    type: "bar",
+
+    data: {
+        labels: ["Accuracy", "Precision", "Recall", "F1 Score"],
+
+        datasets: [{
+            label: "Model Performance (%)",
+
+            data: [__ACCURACY__, __PRECISION__, __RECALL__, __F1__],
+
+            backgroundColor: [
+                "#1d4ed8", "#059669",
+                "#e11d48", "#f59e0b"
+            ]
+        }]
+    },
+
+    options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+            y: {
+                beginAtZero: true,
+                max: 100
+            }
+        }
+    }
+});
+
+// Feature importance
+
+new Chart(document.getElementById("chartImportance"), {
+
+    type: "bar",
+
+    data: {
+        labels: featureNames,
+
+        datasets: [{
+            label: "Permutation Importance",
+            data: featureValues,
+            backgroundColor: "#1d4ed8"
+        }]
+    },
+
+    options: {
+        indexAxis: "y",
+        responsive: true,
+        maintainAspectRatio: false
+    }
+});
+
+// ---------------------------------------------------------
+// PRESCRIPTIVE ANALYTICS - INTERACTIVE SLIDER
+// ---------------------------------------------------------
+
+function updatePres() {
+
+    const cutoff = parseFloat(
+        document.getElementById("cutoffSlider").value
+    );
+
+    document.getElementById("cutoffVal").textContent =
+        "Cutoff: " + cutoff.toFixed(2);
+
+    let TP = 0;
+    let TN = 0;
+    let FP = 0;
+    let FN = 0;
+
+    const flaggedPatients = [];
+
+    for (let i = 0; i < probabilities.length; i++) {
+
+        const predicted = probabilities[i] >= cutoff ? 1 : 0;
+
+        const actualValue = actual[i];
+
+        if (predicted === 1 && actualValue === 1) TP++;
+        else if (predicted === 0 && actualValue === 0) TN++;
+        else if (predicted === 1 && actualValue === 0) FP++;
+        else FN++;
+
+        if (predicted === 1) {
+            flaggedPatients.push({
+                index: i + 1,
+                probability: probabilities[i],
+                status: predicted
+            });
+        }
+    }
+
+    const total = actual.length;
+
+    const precision = TP + FP > 0
+        ? TP / (TP + FP) * 100 : 0;
+
+    const recall = TP + FN > 0
+        ? TP / (TP + FN) * 100 : 0;
+
+    const accuracy = total > 0
+        ? (TP + TN) / total * 100 : 0;
+
+    // Update KPI cards
+
+    document.getElementById("flagged").textContent =
+        flaggedPatients.length;
+
+    document.getElementById("tpVal").textContent = TP;
+    document.getElementById("fpVal").textContent = FP;
+    document.getElementById("fnVal").textContent = FN;
+
+    document.getElementById("presAcc").textContent =
+        accuracy.toFixed(1) + "%";
+
+    document.getElementById("presPrec").textContent =
+        precision.toFixed(1) + "%";
+
+    document.getElementById("presRecall").textContent =
+        recall.toFixed(1) + "%";
+
+    document.getElementById("presTN").textContent = TN;
+
+    // Display highest-risk test patients
+
+    flaggedPatients.sort(
+        (a,b) => b.probability - a.probability
+    );
+
+    const tbody = document.getElementById("patientBody");
+
+    tbody.innerHTML = "";
+
+    flaggedPatients.slice(0, 15).forEach(patient => {
+
+        const row = document.createElement("tr");
+
+        const cells = [
+            "Test Patient " + patient.index,
+            (patient.probability * 100).toFixed(1) + "%",
+            "Flagged",
+            "Prioritise for professional review"
+        ];
+
+        cells.forEach(value => {
+            const td = document.createElement("td");
+            td.textContent = value;
+            row.appendChild(td);
+        });
+
+        tbody.appendChild(row);
+    });
+
+    if (flaggedPatients.length === 0) {
+
+        const row = document.createElement("tr");
+        const cell = document.createElement("td");
+
+        cell.colSpan = 4;
+        cell.textContent = "No patients flagged at this cutoff.";
+
+        row.appendChild(cell);
+        tbody.appendChild(row);
+    }
+}
+
+// Initialize slider
+
+updatePres();
+
+</script>
+
+</body>
+</html>
+"""
+
+# ------------------------------------------------------------
+# 6. GENERATE CHART DATA FROM YOUR NOTEBOOK
+# ------------------------------------------------------------
+
+cp_table = pd.crosstab(df["cp"], df["num"]).reindex(columns=[0, 1], fill_value=0)
+exang_table = pd.crosstab(df["exang"], df["num"]).reindex(columns=[0, 1], fill_value=0)
+
+# ------------------------------------------------------------
+# 7. REPLACE HTML PLACEHOLDERS WITH PYTHON RESULTS
+# ------------------------------------------------------------
+
+replacements = {
+    "__TOTAL__": f"{total:,}",
+    "__RATE__": f"{disease_rate:.1f}",
+    "__DISEASE__": f"{disease_count:,}",
+    "__HEALTHY__": f"{healthy_count:,}",
+    "__MISSING__": f"{missing_values:,}",
+    "__MEANAGE__": f"{mean_age:.1f}",
+    "__MEDIANAGE__": f"{median_age:.1f}",
+
+    "__SUMMARY__": summary_html,
+    "__DIAGNOSTIC__": diagnostic_html,
+    "__COMPARISON__": comparison_html,
+    "__IMPORTANCE__": importance_html,
+
+    "__ACCURACY__": f"{accuracy:.2f}",
+    "__PRECISION__": f"{precision:.2f}",
+    "__RECALL__": f"{recall:.2f}",
+    "__F1__": f"{f1:.2f}",
+    "__AUC__": f"{auc:.3f}",
+    "__BESTMODEL__": best_model_name,
+
+    "__TN__": str(int(tn)),
+    "__FP__": str(int(fp)),
+    "__FN__": str(int(fn)),
+    "__TP__": str(int(tp)),
+
+    "__DISTRIBUTION__": json.dumps(disease_distribution),
+    "__AGEHEALTHY__": json.dumps(age_healthy),
+    "__AGEDISEASE__": json.dumps(age_disease),
+
+    "__PROBABILITIES__": probabilities_json,
+    "__ACTUAL__": actual_json,
+
+    "__FEATURENAMES__": json.dumps(feature_names),
+    "__FEATUREVALUES__": json.dumps(feature_values),
+
+    "__CP_LABELS__": json.dumps([str(x) for x in cp_table.index]),
+    "__CP_HEALTHY__": json.dumps(cp_table[0].tolist()),
+    "__CP_DISEASE__": json.dumps(cp_table[1].tolist()),
+
+    "__EXANG_LABELS__": json.dumps([str(x) for x in exang_table.index]),
+    "__EXANG_HEALTHY__": json.dumps(exang_table[0].tolist()),
+    "__EXANG_DISEASE__": json.dumps(exang_table[1].tolist()),
+
+    "__HEART_MEANS__": json.dumps([
+        float(df.loc[df["num"] == 0, "thalach"].mean()),
+        float(df.loc[df["num"] == 1, "thalach"].mean())
+    ])
+}
+
+for key, value in replacements.items():
+    html_code = html_code.replace(key, value)
+
+# ------------------------------------------------------------
+# 8. DISPLAY DASHBOARD INSIDE JUPYTER NOTEBOOK
+# ------------------------------------------------------------
+
+display(HTML(html_code))
